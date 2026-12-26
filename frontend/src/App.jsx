@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, Check, ChevronDown, CircleAlert, Heart, Home, ImagePlus,
-  LoaderCircle, LogIn, LogOut, MessageCircle, Plus, RefreshCw, Send, UsersRound, X
+  ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Heart, Home, ImagePlus,
+  LoaderCircle, LogIn, LogOut, MessageCircle, Moon, Plus, RefreshCw, Search, Send, Sun, UsersRound, X
 } from 'lucide-react';
 import { api } from './api.js';
 import { prepareImage } from './image.js';
 
 const TOKEN_KEY = 'commonplace-session';
+const THEME_KEY = 'commonplace-theme';
+const readTheme = () => {
+  try { return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; }
+  catch { return 'dark'; }
+};
+const feedOrders = [
+  { id: 'latest', label: 'Latest', icon: Clock3 },
+  { id: 'liked', label: 'Top liked', icon: Heart },
+  { id: 'discussed', label: 'Most discussed', icon: MessageCircle }
+];
 const storedToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
 const saveToken = token => { try { token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY); } catch { /* session remains usable in memory */ } };
 const avatarColors = ['mint', 'violet', 'peach', 'sky', 'rose'];
@@ -103,7 +113,8 @@ function Composer({ user, onPublish, openAuth, expire }) {
     finally { setBusy(false); }
   }
 
-  return <form className="card composer" onSubmit={submit}>
+  return <form className="card composer" id="create-post" onSubmit={submit}>
+    <h2 className="composer-title">Create a post</h2>
     <div className="composer-entry"><Avatar name={user?.username || 'Guest'}/>
       {user ? <textarea aria-label="Post text" rows={3} maxLength={2000} value={text} placeholder="What's on your mind?" onChange={e => setText(e.target.value)}/> :
         <button type="button" className="composer-placeholder" onClick={() => openAuth('login')}>What's on your mind?</button>}
@@ -114,7 +125,7 @@ function Composer({ user, onPublish, openAuth, expire }) {
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={selectImage} hidden/>
       <button type="button" className="photo-btn" disabled={busy || loadingImage} onClick={() => user ? fileInput.current.click() : openAuth('login')}>{loadingImage ? <LoaderCircle size={19} className="spin"/> : <ImagePlus size={20}/>} <span>{loadingImage ? 'Preparing…' : 'Add photo'}</span></button>
       {text.length > 0 && <span className="character-count">{text.length}/2000</span>}
-      <button className="primary-btn" disabled={!!user && (busy || loadingImage || (!text.trim() && !image))}>{busy ? <LoaderCircle className="spin" size={18}/> : <Plus size={19}/>} Publish</button>
+      <button className="primary-btn" disabled={!!user && (busy || loadingImage || (!text.trim() && !image))}>{busy ? <LoaderCircle className="spin" size={18}/> : <Send size={17}/>} Publish</button>
     </div>
   </form>;
 }
@@ -160,7 +171,7 @@ function PostCard({ post, user, token, update, openAuth, expire }) {
   }
 
   return <article className="card post-card">
-    <header className="post-header"><Avatar name={post.author.username}/><div><div className="post-author">{post.author.username}{user?.id === post.author.userId && <span className="self-tag">You</span>}</div><time dateTime={post.createdAt}>{relativeTime(post.createdAt)}</time></div></header>
+    <header className="post-header"><Avatar name={post.author.username}/><div className="post-author-info"><div className="post-author">{post.author.username}{user?.id === post.author.userId && <span className="self-tag">You</span>}</div><div className="post-byline"><span>@{post.author.username}</span><span aria-hidden="true">·</span><time dateTime={post.createdAt}>{relativeTime(post.createdAt)}</time></div></div></header>
     {post.text && <p className="post-text">{post.text}</p>}
     {post.image && <img className="post-image" src={post.image} alt={'Photo shared by ' + post.author.username} loading="lazy"/>}
     <div className="post-stats">
@@ -185,6 +196,10 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState('');
   const [tab, setTab] = useState('feed');
+  const [theme, setTheme] = useState(readTheme);
+  const [sort, setSort] = useState('latest');
+  const [queryText, setQueryText] = useState('');
+  const [searchText, setSearchText] = useState('');
   const [posts, setPosts] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -196,6 +211,13 @@ export default function App() {
   const paginating = useRef(false);
   const userId = user?.id;
   const notify = useCallback(message => setToast(message), []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute('content', theme === 'dark' ? '#111827' : '#f3f6fb');
+    try { localStorage.setItem(THEME_KEY, theme); } catch { /* no persistence */ }
+  }, [theme]);
 
   const logout = useCallback(() => { saveToken(''); setToken(''); setUser(null); setTab('feed'); }, []);
   const expire = useCallback(() => { logout(); setAuthMode('login'); notify('Please log in again to continue.'); }, [logout, notify]);
@@ -216,14 +238,19 @@ export default function App() {
   }, [toast]);
 
   const author = tab === 'mine' ? userId : undefined;
+  const feedQuery = useCallback(cursor => {
+    const query = new URLSearchParams({ limit: '5', sort });
+    if (author) query.set('author', author);
+    if (searchText) query.set('q', searchText);
+    if (cursor) query.set('cursor', cursor);
+    return query;
+  }, [author, sort, searchText]);
   useEffect(() => {
     const controller = new AbortController();
     const request = ++generation.current;
     paginating.current = false;
     setLoading(true); setLoadingMore(false); setFeedError(''); setPosts([]); setNextCursor(null);
-    const query = new URLSearchParams({ limit: '5' });
-    if (author) query.set('author', author);
-    api('/posts?' + query, { signal: controller.signal }).then(data => {
+    api('/posts?' + feedQuery(), { signal: controller.signal }).then(data => {
       if (request !== generation.current) return;
       setPosts(data.posts); setNextCursor(data.nextCursor);
     }).catch(error => {
@@ -232,16 +259,14 @@ export default function App() {
       if (!controller.signal.aborted && request === generation.current) setLoading(false);
     });
     return () => controller.abort();
-  }, [author, reload]);
+  }, [feedQuery, reload]);
 
   async function loadMore() {
     if (!nextCursor || paginating.current) return;
     const request = generation.current;
     paginating.current = true; setLoadingMore(true);
     try {
-      const query = new URLSearchParams({ limit: '5', cursor: nextCursor });
-      if (author) query.set('author', author);
-      const data = await api('/posts?' + query);
+      const data = await api('/posts?' + feedQuery(nextCursor));
       if (request !== generation.current) return;
       setPosts(previous => [...previous, ...data.posts.filter(post => !previous.some(existing => existing._id === post._id))]);
       setNextCursor(data.nextCursor);
@@ -251,8 +276,14 @@ export default function App() {
 
   function chooseTab(next) {
     if (next === 'mine' && !user) return setAuthMode('login');
-    setTab(next);
+    setTab(next); setQueryText(''); setSearchText('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function goToComposer() {
+    if (!user) return setAuthMode('login');
+    const composer = document.getElementById('create-post');
+    composer?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    composer?.querySelector('textarea')?.focus({ preventScroll: true });
   }
   function onLogin(data) {
     saveToken(data.token); setToken(data.token); setUser(data.user); setAuthMode('');
@@ -261,6 +292,7 @@ export default function App() {
   async function onPublish(body) {
     const data = await api('/posts', { method: 'POST', token, body });
     // Refresh first page so concurrent posts never get skipped in pagination.
+    setSort('latest'); setQueryText(''); setSearchText('');
     setReload(n => n + 1);
     notify('Your post has been published.');
     return data;
@@ -270,7 +302,7 @@ export default function App() {
   return <>
     <header className="topbar">
       <div className="topbar-inner"><button className="brand-button" onClick={() => chooseTab('feed')} aria-label="Commonplace home"><Brand/></button>
-        <div className="top-actions">{user ? <><span className="header-user"><Avatar name={user.username} size="small"/> <strong>{user.username}</strong></span><button className="quiet-btn logout-btn" onClick={() => { logout(); notify('Logged out.'); }}><LogOut size={18}/><span>Log out</span></button></> : <><button className="quiet-btn" onClick={() => setAuthMode('login')}>Log in</button><button className="primary-btn" onClick={() => setAuthMode('signup')}>Sign up <ArrowRight size={17}/></button></>}</div>
+        <div className="top-actions"><button className="icon-btn theme-toggle" onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} title={theme === 'dark' ? 'Light theme' : 'Dark theme'}>{theme === 'dark' ? <Sun size={20}/> : <Moon size={20}/>}</button>{user ? <><span className="header-user"><Avatar name={user.username} size="small"/> <strong>{user.username}</strong></span><button className="quiet-btn logout-btn" onClick={() => { logout(); notify('Logged out.'); }}><LogOut size={18}/><span>Log out</span></button></> : <><button className="quiet-btn" onClick={() => setAuthMode('login')}>Log in</button><button className="primary-btn" onClick={() => setAuthMode('signup')}>Sign up <ArrowRight size={17}/></button></>}</div>
       </div>
     </header>
     <div className="shell">
@@ -280,13 +312,23 @@ export default function App() {
           <button className={'nav-item ' + (tab === 'feed' ? 'selected' : '')} onClick={() => chooseTab('feed')} aria-current={tab === 'feed' ? 'page' : undefined}><Home size={21}/> Feed</button>
           <button className={'nav-item ' + (tab === 'mine' ? 'selected' : '')} onClick={() => chooseTab('mine')} aria-current={tab === 'mine' ? 'page' : undefined}><MessageCircle size={21}/> My posts</button>
         </nav>
+        <button className="primary-btn sidebar-create" onClick={goToComposer}><Plus size={20}/> New post</button>
       </aside>
       <main className="main-feed">
-        <div className="feed-heading"><div><h1>{tab === 'mine' ? 'My posts' : 'Your feed'}</h1></div><button className="icon-btn refresh" onClick={() => setReload(n => n + 1)} disabled={loading} aria-label="Refresh feed"><RefreshCw size={19} className={loading ? 'spin' : ''}/></button></div>
+        <div className="feed-heading"><div><h1>{tab === 'mine' ? 'My posts' : 'Social feed'}</h1></div><button className="icon-btn refresh" onClick={() => setReload(n => n + 1)} disabled={loading} aria-label="Refresh feed"><RefreshCw size={19} className={loading ? 'spin' : ''}/></button></div>
+        <form className="search-form" onSubmit={event => { event.preventDefault(); setSearchText(queryText.trim()); }}>
+          <Search size={20} aria-hidden="true"/>
+          <input aria-label="Search posts and users" value={queryText} onChange={e => setQueryText(e.target.value)} placeholder="Search posts and users" maxLength={80}/>
+          {(queryText || searchText) && <button type="button" className="icon-btn" onClick={() => { setQueryText(''); setSearchText(''); }} aria-label="Clear search"><X size={18}/></button>}
+          <button className="search-submit" type="submit">Search</button>
+        </form>
         <Composer key={userId || 'guest'} user={user} onPublish={onPublish} openAuth={setAuthMode} expire={expire}/>
-        <div className="feed-label"><h2>{tab === 'mine' ? 'Your activity' : 'Latest posts'}</h2><span>Newest first</span></div>
+        <div className="feed-label"><h2>{searchText ? 'Search results' : tab === 'mine' ? 'Your activity' : 'Explore posts'}</h2></div>
+        <div className="feed-filters" role="group" aria-label="Sort feed">
+          {feedOrders.map(({ id, label, icon: OrderIcon }) => <button key={id} className={'filter-btn' + (sort === id ? ' filter-active' : '')} onClick={() => setSort(id)} aria-pressed={sort === id}><OrderIcon size={16}/>{label}</button>)}
+        </div>
         {loading ? <div className="card feed-state"><LoaderCircle size={28} className="spin"/><p>Loading posts…</p></div> : feedError ? <div className="card feed-state"><CircleAlert size={31}/><h3>Couldn't load the feed</h3><p>{feedError}</p><button className="primary-btn" onClick={() => setReload(n => n + 1)}>Try again</button></div> :
-          posts.length === 0 ? <div className="card feed-state empty"><span className="empty-icon"><MessageCircle size={33}/></span><h3>{tab === 'mine' ? 'Nothing shared yet' : 'Be the first to share'}</h3><p>{tab === 'mine' ? 'Your posts will appear right here.' : 'The feed is quiet for now. Share a thought or a photo to get things started.'}</p>{!user && <button className="primary-btn" onClick={() => setAuthMode('signup')}>Join the community <ArrowRight size={17}/></button>}</div> :
+          posts.length === 0 ? <div className="card feed-state empty"><span className="empty-icon"><MessageCircle size={33}/></span><h3>{searchText ? 'No matching posts' : tab === 'mine' ? 'Nothing shared yet' : 'Be the first to share'}</h3><p>{searchText ? 'Try another username or keyword.' : tab === 'mine' ? 'Your posts will appear right here.' : 'Share a thought or a photo to get things started.'}</p>{!user && <button className="primary-btn" onClick={() => setAuthMode('signup')}>Join the community <ArrowRight size={17}/></button>}</div> :
           <div className="post-list">{posts.map(post => <PostCard key={post._id} post={post} user={user} token={token} update={update} openAuth={setAuthMode} expire={expire}/>)}{nextCursor ? <button className="load-more" disabled={loadingMore} onClick={loadMore}>{loadingMore ? <LoaderCircle size={17} className="spin"/> : <ChevronDown size={17}/>} {loadingMore ? 'Loading…' : 'Load more posts'}</button> : <p className="feed-end">You're all caught up.</p>}</div>}
       </main>
       <aside className="rightbar">
@@ -297,7 +339,7 @@ export default function App() {
         
       </aside>
     </div>
-    <nav className="mobile-nav" aria-label="Mobile navigation"><button className={tab === 'feed' ? 'active' : ''} onClick={() => chooseTab('feed')}><Home size={22}/> Feed</button><button className={tab === 'mine' ? 'active' : ''} onClick={() => chooseTab('mine')}><MessageCircle size={22}/> My posts</button><button onClick={() => user ? (logout(), notify('Logged out.')) : setAuthMode('login')}>{user ? <LogOut size={22}/> : <LogIn size={22}/>} {user ? 'Log out' : 'Log in'}</button></nav>
+    <nav className="mobile-nav" aria-label="Mobile navigation"><button className={tab === 'feed' ? 'active' : ''} onClick={() => chooseTab('feed')}><Home size={22}/> Feed</button><button className="mobile-create" onClick={goToComposer}><Plus size={23}/> New post</button><button className={tab === 'mine' ? 'active' : ''} onClick={() => chooseTab('mine')}><MessageCircle size={22}/> My posts</button><button onClick={() => user ? (logout(), notify('Logged out.')) : setAuthMode('login')}>{user ? <LogOut size={22}/> : <LogIn size={22}/>} {user ? 'Log out' : 'Log in'}</button></nav>
     {authMode && <AuthDialog mode={authMode} setMode={setAuthMode} close={() => setAuthMode('')} onLogin={onLogin} notify={notify}/>}
     {toast && <div role="status" className="toast"><span className="toast-mark"><Check size={16}/></span>{toast}<button className="icon-btn" onClick={() => setToast('')} aria-label="Dismiss message"><X size={16}/></button></div>}
   </>;

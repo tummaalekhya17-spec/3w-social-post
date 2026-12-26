@@ -9,7 +9,7 @@ A full-stack social feed built for the 3W Full Stack Internship Assignment (Roun
 - Authenticated text-only, image-only or mixed posts.
 - Like/unlike any post; see the usernames of people who liked it.
 - Comments, commenter usernames and live counts.
-- Responsive desktop/mobile layout; My Posts filter.
+- Responsive desktop/mobile layout, dark/light theme, global post/user search and feed ordering by newest, likes or comments; My Posts filter.
 - Cursor-based pagination, image compression, input validation, hashed passwords and JWT authentication.
 
 ## Tech stack
@@ -95,7 +95,7 @@ On macOS/Linux use `cp` as above. Open http://localhost:5173. The API runs at ht
 | POST | /api/auth/signup | No | Register username, email, password |
 | POST | /api/auth/login | No | Receive JWT and account |
 | GET | /api/auth/me | Bearer JWT | Current account |
-| GET | /api/posts?limit=5&cursor=... | No | Public feed, cursor optional |
+| GET | /api/posts?limit=5&cursor=... | No | Public feed; optional cursor, sort (latest/liked/discussed), q (search text) |
 | GET | /api/posts?author=... | No | Filter posts by author ID |
 | POST | /api/posts | Bearer JWT | Create text and/or image (data URL) |
 | PUT | /api/posts/:id/like | Bearer JWT | Set like state using {"liked":true/false} |
@@ -119,8 +119,8 @@ Follow [DEPLOYMENT.md](DEPLOYMENT.md) to push a public GitHub repository, create
 
 ## Design decisions and limitations
 
-- Commonplace uses an original green-and-neutral, card-based social feed with mobile navigation rather than copying TaskPlanet's exact UI. It is inspired by standard social-feed conventions.
+- Commonplace uses an original slate-blue card-based social feed with switchable dark/light modes and mobile navigation. It takes inspiration from common social-feed conventions in the supplied reference screenshots without reproducing TaskPlanet branding, artwork, rewards, or navigation.
 - The application is a mini social app, not a production social network. Images are kept in posts to satisfy the two-collection requirement; object storage is preferable at scale. A post has a 2.5 MB image limit and a 1,000-comment limit; the browser resizes images before upload.
-- Counts update immediately in the current user's UI when posting, liking or commenting. Other users see changes when refreshing; WebSocket synchronization is not implemented.
+- Counts update immediately in the current user's UI when posting, liking or commenting. Other users see changes when refreshing; WebSocket synchronization is not implemented. Ranked views compute counts at request time; refresh to re-rank after new reactions, because live count changes can move posts between pages.
 - A JWT is retained in browser localStorage for this assignment. Production deployments may prefer HttpOnly cookies with CSRF protection, stricter rate-limiting across multiple API instances, and account verification.
 - No real accounts, data or credentials are included. Create two test accounts to demonstrate the workflow.

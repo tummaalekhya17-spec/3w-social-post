@@ -67,6 +67,26 @@ test('complete API workflow against MongoDB', { timeout: 180000 }, async () => {
     const final = (await client.get('/api/posts').query({ author: a.user.id }).expect(200)).body.posts.find(post => post._id === first._id);
     assert.equal(final.comments[0].text, 'Nice post!');
     assert.equal(final.likes[0].username, 'bob');
+    // Global ranked filters, literal search, and ranked cursor pagination.
+    for (const sort of ['liked', 'discussed']) {
+      const ranked = (await client.get('/api/posts').query({ sort, limit: 3 }).expect(200)).body;
+      assert.equal(ranked.posts[0]._id, first._id);
+      assert.ok(ranked.nextCursor);
+      const second = (await client.get('/api/posts').query({ sort, limit: 3, cursor: ranked.nextCursor }).expect(200)).body;
+      const third = (await client.get('/api/posts').query({ sort, limit: 3, cursor: second.nextCursor }).expect(200)).body;
+      assert.equal(new Set([...ranked.posts, ...second.posts, ...third.posts].map(p => p._id)).size, 7);
+      assert.equal(third.nextCursor, null);
+      await client.get('/api/posts').query({ sort: 'latest', cursor: ranked.nextCursor }).expect(400);
+    }
+    const searched = (await client.get('/api/posts').query({ q: 'hello from' }).expect(200)).body;
+    assert.equal(searched.posts.length, 1);
+    assert.equal(searched.posts[0]._id, first._id);
+    const byUser = (await client.get('/api/posts').query({ q: 'Alice', sort: 'liked' }).expect(200)).body;
+    assert.equal(byUser.posts.length, 2);
+    assert.equal(byUser.posts[0]._id, first._id);
+    const literal = (await client.get('/api/posts').query({ q: '.*' }).expect(200)).body;
+    assert.equal(literal.posts.length, 0);
+    await client.get('/api/posts').query({ sort: 'unknown' }).expect(400);
     const collections = (await mongoose.connection.db.listCollections().toArray()).map(c => c.name).sort();
     assert.deepEqual(collections, ['posts', 'users']);
   } finally {

@@ -16,17 +16,22 @@ const serialize = doc => {
 };
 const authorOf = user => ({ userId: user._id, username: user.username });
 
-function encodeCursor(post) {
-  return Buffer.from(JSON.stringify([post.createdAt.toISOString(), post._id.toString()])).toString('base64url');
+const sortFields = { liked: 'likes', discussed: 'comments' };
+
+function encodeCursor(post, sort) {
+  return Buffer.from(JSON.stringify([post.createdAt.toISOString(), post._id.toString(), sort, sort === 'latest' ? 0 : post._rank])).toString('base64url');
 }
-function decodeCursor(value) {
+function decodeCursor(value, sort) {
   try {
     if (typeof value !== 'string' || value.length > 300) throw Error();
-    const [date, id] = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+    const [date, id, order = 'latest', rank = 0] = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
     const createdAt = new Date(date);
-    if (!validId(id) || Number.isNaN(createdAt.getTime())) throw Error();
-    return { createdAt, id: new mongoose.Types.ObjectId(id) };
+    if (!validId(id) || Number.isNaN(createdAt.getTime()) || order !== sort || !Number.isSafeInteger(rank) || rank < 0) throw Error();
+    return { createdAt, id: new mongoose.Types.ObjectId(id), rank };
   } catch { throw badRequest('Invalid feed cursor. Refresh the feed.'); }
+}
+function afterDate({ createdAt, id }) {
+  return [{ createdAt: { $lt: createdAt } }, { createdAt, _id: { $lt: id } }];
 }
 
 export function postRoutes(secret) {
@@ -41,15 +46,43 @@ export function postRoutes(secret) {
   router.get('/', async (req, res) => {
     const limit = req.query.limit === undefined ? 5 : Number(req.query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw badRequest('Feed limit must be 1–10.');
+    const sort = req.query.sort === undefined ? 'latest' : req.query.sort;
+    if (!['latest', 'liked', 'discussed'].includes(sort)) throw badRequest('Invalid feed sort.');
+    const q = req.query.q === undefined ? '' : req.query.q;
+    if (typeof q !== 'string' || q.length > 80) throw badRequest('Search must contain at most 80 characters.');
     const query = {};
-    if (req.query.author !== undefined) query['author.userId'] = idOrError(req.query.author);
-    if (req.query.cursor !== undefined) {
-      const { createdAt, id } = decodeCursor(req.query.cursor);
-      query.$or = [{ createdAt: { $lt: createdAt } }, { createdAt, _id: { $lt: id } }];
+    if (req.query.author !== undefined) query['author.userId'] = new mongoose.Types.ObjectId(idOrError(req.query.author));
+    if (q.trim()) {
+      // Treat search terms as literal text, not executable regular expressions.
+      const escaped = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const search = new RegExp(escaped, 'i');
+      query.$or = [{ text: search }, { 'author.username': search }];
     }
-    const entries = await Post.find(query).sort({ createdAt: -1, _id: -1 }).limit(limit + 1).lean();
+    const cursor = req.query.cursor === undefined ? null : decodeCursor(req.query.cursor, sort);
+    let entries;
+    if (sort === 'latest') {
+      const condition = cursor ? { $and: [query, { $or: afterDate(cursor) }] } : query;
+      entries = await Post.find(condition).sort({ createdAt: -1, _id: -1 }).limit(limit + 1).lean();
+    } else {
+      // Rank globally using embedded reaction counts; the newest post breaks ties.
+      // No new collection or schema change is needed.
+      const stages = [
+        { $match: query },
+        { $addFields: { _rank: { $size: { $ifNull: ['$' + sortFields[sort], []] } } } }
+      ];
+      if (cursor) stages.push({ $match: { $or: [
+        { _rank: { $lt: cursor.rank } },
+        { _rank: cursor.rank, $or: afterDate(cursor) }
+      ] } });
+      stages.push({ $sort: { _rank: -1, createdAt: -1, _id: -1 } }, { $limit: limit + 1 });
+      entries = await Post.aggregate(stages).allowDiskUse(true);
+    }
     const page = entries.slice(0, limit);
-    res.json({ posts: page.map(serialize), nextCursor: entries.length > limit ? encodeCursor(page.at(-1)) : null });
+    res.json({
+      posts: page.map(({ _rank, ...post }) => serialize(post)),
+      nextCursor: entries.length > limit ? encodeCursor(page.at(-1), sort) : null
+    });
+
   });
   router.post('/', auth, writeLimit, async (req, res) => {
     const content = normalizePost(req.body);
