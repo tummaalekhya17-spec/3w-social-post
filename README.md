@@ -1,7 +1,107 @@
 # Commonplace — Mini Social Post Application
 
+<p align="center">
+  <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" />
+  <img src="https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" />
+  <img src="https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=express&logoColor=white" />
+  <img src="https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white" />
+  <img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" />
+  <img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white" />
+  <img src="https://img.shields.io/badge/Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" />
+</p>
 A full-stack social feed built for the 3W Full Stack Internship Assignment (Round 1).
 
+---
+
+## 🌐 Live Demo
+
+[Launch Commonplace](https://3w-social-post.vercel.app)
+
+## 📌 Project Overview
+
+Commonplace is a full-stack social posting application designed to provide a simple, responsive and interactive platform for sharing content and connecting with users.
+
+The application was developed using the MERN stack as part of the 3W Full Stack Internship Assignment.
+
+## 🎯 Problem Statement
+
+Social platforms require efficient content management, user authentication, interactive engagement and responsive interfaces.
+
+Commonplace addresses these requirements through a lightweight social feed that allows users to create posts, share images, interact through likes and comments, and discover relevant content.
+
+## 🚀 Project Highlights
+
+| Feature | Capability |
+|---|---|
+| User Authentication | Email and password with JWT authentication |
+| Content Creation | Text, image and mixed-content posts |
+| Social Engagement | Likes, unlikes and comments |
+| Search | Global post and user search |
+| Feed Management | Sorting and My Posts filter |
+| User Interface | Responsive dark and light themes |
+| Database | MongoDB with Mongoose |
+| Performance | Cursor-based pagination and image compression |
+| Security | Password hashing and input validation |
+
+## 💡 Project Objectives
+
+- Develop a responsive full-stack web application.
+- Implement user authentication and authorization.
+- Enable interactive social posting and engagement.
+- Integrate frontend, backend and database components.
+- Improve usability through search, sorting and filtering.
+
+## 🔄 Application Workflow
+
+```text
+      Register / Login
+              |
+              v
+       User Authentication
+              |
+              v
+         Social Feed
+              |
+              v
+    Create / View Posts
+              |
+              v
+      Likes and Comments
+              |
+              v
+      Search and Filter
+              |
+              v
+       Database Storage
+```
+
+## 🏗️ System Architecture
+
+```text
+       User / Browser
+              |
+              v
+      React + Vite UI
+              |
+              v
+         REST API
+              |
+              v
+     Node.js + Express.js
+              |
+              v
+      MongoDB + Mongoose
+```
+
+## 🔮 Future Enhancements
+
+- Real-time messaging and notifications.
+- User profile customization.
+- Follow and unfollow functionality.
+- Content moderation.
+- Personalized feed recommendations.
+
+---
 ## Features
 
 - Email/password signup and login with unique usernames.
