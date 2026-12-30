@@ -13,9 +13,6 @@ A full-stack social feed built for the 3W Full Stack Internship Assignment (Roun
 
 ---
 
-## 🌐 Live Demo
-
-[Launch Commonplace](https://3w-social-post.vercel.app)
 
 ## 📌 Project Overview
 
